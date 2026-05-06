@@ -1,0 +1,2 @@
+# Keep the canonical seed snapshot stable across OSes
+backend/seed_data/final_seed_snapshot.json text eol=lf

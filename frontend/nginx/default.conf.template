@@ -1,0 +1,91 @@
+map $request_method $api_write_limit_key {
+    default "";
+    POST $binary_remote_addr;
+    PUT $binary_remote_addr;
+    PATCH $binary_remote_addr;
+    DELETE $binary_remote_addr;
+}
+
+map "$request_method:$uri" $scheduler_runs_limit_key {
+    default "";
+    ~^POST:/api/scheduler/runs$ $binary_remote_addr;
+}
+
+map "$request_method:$uri" $manual_upload_limit_key {
+    default "";
+    ~^POST:/api/manual-upload(?:/.*)?$ $binary_remote_addr;
+}
+
+limit_req_zone $api_write_limit_key zone=api_write_limit:10m rate=${API_WRITE_RATE};
+limit_req_zone $scheduler_runs_limit_key zone=scheduler_runs_limit:10m rate=${SCHEDULER_RUNS_RATE};
+limit_req_zone $manual_upload_limit_key zone=manual_upload_limit:10m rate=${MANUAL_UPLOAD_RATE};
+
+server {
+    listen 80;
+    server_name _;
+    client_max_body_size ${CLIENT_MAX_BODY_SIZE};
+    server_tokens off;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    location = /api/scheduler/runs {
+        limit_req zone=api_write_limit burst=${API_WRITE_BURST} nodelay;
+        limit_req zone=scheduler_runs_limit nodelay;
+        proxy_pass http://backend:8000/api/scheduler/runs;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+
+    location ^~ /api/manual-upload/ {
+        limit_req zone=api_write_limit burst=${API_WRITE_BURST} nodelay;
+        limit_req zone=manual_upload_limit burst=${MANUAL_UPLOAD_BURST} nodelay;
+        proxy_pass http://backend:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+
+    location ~ ^/api/professors/[0-9]+/timeslots(?:/.*)?$ {
+        # Grid painting and quick actions can legitimately issue clustered writes.
+        # Keep these endpoints authenticated, but skip the generic write throttle
+        # so hosted interaction stays responsive.
+        proxy_pass http://backend:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+
+    location /api/ {
+        limit_req zone=api_write_limit burst=${API_WRITE_BURST} nodelay;
+        proxy_pass http://backend:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+
+    location / {
+        # Keep the optional reverse-proxy gate on the SPA shell only.
+        # API requests use app-level authentication and should not keep
+        # re-triggering browser basic-auth prompts during navigation.
+        include /etc/nginx/conf.d/auth.inc;
+        try_files $uri $uri/ /index.html;
+    }
+}

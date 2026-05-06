@@ -1,0 +1,56 @@
+# Ignore node_modules
+node_modules/
+frontend/node_modules/
+
+# Python virtualenv
+.venv/
+
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+
+# Build artifacts and caches
+frontend/dist/
+*.tsbuildinfo
+
+# Generated scheduling outputs
+codes/*/output/
+
+# Logs
+*.log
+*.err.log
+*.out.log
+
+# Local debug/temp artifacts
+temp/
+backend/temp/
+debug_output*.txt
+asp_debug_output*.txt
+temp_lp_output*.txt
+debug_log*.txt
+backend_error*.txt
+
+# Local databases
+*.sqlite
+*.db
+
+# Handover-excluded research/data archives
+cpe_ece_department/
+Manual Checker Data/
+paper/
+
+# Handover-excluded test/debug assets
+backend/tests/
+backend/test_data/
+backend/tools/
+
+# Generated seed snapshots and backups; keep final_seed_snapshot.json tracked
+backend/seed_data/*.bak*
+backend/seed_data/_db_snapshot_*.json
+backend/seed_data/_export_from_db.json
+
+# Editor-local workspace configuration
+.vscode/
+
+# Environment files
+.env

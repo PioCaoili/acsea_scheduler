@@ -1,0 +1,168 @@
+services:
+  db:
+    build:
+      context: .
+      dockerfile: database/Dockerfile
+    container_name: sp-research-db
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-scheduling_system}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${MYSQL_ROOT_PASSWORD:-password}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: sp-research-backend
+    environment:
+      DB_USER: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-password}
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: ${MYSQL_DATABASE:-scheduling_system}
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-1}
+      UPLOAD_DIRECTORY: /data/uploads
+      # Auto-seed on startup: 1 = apply final_seed_snapshot.json, 0 = skip
+      AUTO_SEED_ON_STARTUP: ${AUTO_SEED_ON_STARTUP:-1}
+      # Use a persistent snapshot path inside the uploads volume first.
+      AUTO_SEED_FINAL_SNAPSHOT_PATH: ${AUTO_SEED_FINAL_SNAPSHOT_PATH:-/data/uploads/final_seed_snapshot.json}
+      # Fallback bundled snapshot path inside the backend image.
+      AUTO_SEED_FINAL_SNAPSHOT_FALLBACK: ${AUTO_SEED_FINAL_SNAPSHOT_FALLBACK:-seed_data/final_seed_snapshot.json}
+      # Keep purge disabled by default; enable manually when you explicitly want a reset.
+      AUTO_SEED_PURGE_ALL: ${AUTO_SEED_PURGE_ALL:-0}
+      # Enforce "no 3 consecutive classes" as a hard ASP constraint.
+      ASP_HC7_HARD: ${ASP_HC7_HARD:-1}
+      # Ensure there is no "soft" fallback penalty path.
+      ASP_HC7_SOFT_PENALTY: ${ASP_HC7_SOFT_PENALTY:-0}
+      # Keep ASP lecture pairings tighter and more organized by default.
+      ASP_STRICT_MW_TTH_PAIRING: ${ASP_STRICT_MW_TTH_PAIRING:-0}
+      ASP_REQUIRE_PAIR_WHEN_POSSIBLE: ${ASP_REQUIRE_PAIR_WHEN_POSSIBLE:-1}
+      ASP_RELAX_LECTURE_DAY_PATTERNS_ON_INFEASIBLE: ${ASP_RELAX_LECTURE_DAY_PATTERNS_ON_INFEASIBLE:-0}
+      ASP_RELAX_LECTURE_PAIR_SAME_START_ON_INFEASIBLE: ${ASP_RELAX_LECTURE_PAIR_SAME_START_ON_INFEASIBLE:-0}
+      ASP_RELAX_REQUIRE_PAIR_WHEN_POSSIBLE_ON_INFEASIBLE: ${ASP_RELAX_REQUIRE_PAIR_WHEN_POSSIBLE_ON_INFEASIBLE:-0}
+      ASP_KEEP_PAIRING_RULES_ON_RELAX: ${ASP_KEEP_PAIRING_RULES_ON_RELAX:-1}
+      ASP_HC20_HARD: ${ASP_HC20_HARD:-1}
+      ASP_HC19_HARD: ${ASP_HC19_HARD:-1}
+      ASP_USE_IGNORE_AFTER_UNKNOWN: ${ASP_USE_IGNORE_AFTER_UNKNOWN:-1}
+      # Default ASP to fast feasible-first mode; override to 0 only for long optimization runs.
+      ASP_PRIORITIZE_FEASIBILITY: ${ASP_PRIORITIZE_FEASIBILITY:-1}
+      # Keep feasible warm-start available for explicit full optimization runs.
+      ASP_WARM_START_FEASIBLE: ${ASP_WARM_START_FEASIBLE:-1}
+      ASP_FEASIBLE_FALLBACK_ON_TIMEOUT: ${ASP_FEASIBLE_FALLBACK_ON_TIMEOUT:-1}
+      ASP_TIMEOUT_RESERVE_SECONDS: ${ASP_TIMEOUT_RESERVE_SECONDS:-120}
+      ASP_IGNORE_MIN_SECONDS_PER_ATTEMPT: ${ASP_IGNORE_MIN_SECONDS_PER_ATTEMPT:-90}
+      # Solver throughput knobs (override in .env for your machine).
+      LP_HIGHS_THREADS: ${LP_HIGHS_THREADS:-8}
+      # Allow gap-based early stop for large models. 5% gap is a good balance.
+      LP_HIGHS_GAP_REL: ${LP_HIGHS_GAP_REL:-0.05}
+      LP_HIGHS_ALLOW_EARLY_GAP_STOP: "1"
+      LP_MAX_TWO_PHASE_STEPS: "1"
+      # Keep the LP tractable, but avoid the infeasibility introduced by an overly tight room cap.
+      LP_MAX_ROOMS_PER_MEETING: "8"
+      # Disable the hard Friday 3-hour fallback until it is reintroduced as a soft preference.
+      LP_3H_FRI_BLOCK_FALLBACK: "0"
+      # Keep lecture/lab same-room coupling off for full-dataset feasibility; ASP still remains the stricter reference path.
+      LP_ENFORCE_LAB_COURSE_SAME_ROOM: "0"
+      # These LP-only 3-hour section spacing rules are stricter than the current ASP model.
+      LP_ENFORCE_SECTION_3H_GAP: "0"
+      LP_ENFORCE_NO_CONSECUTIVE_SECTION_3H: "0"
+      # Match ASP more closely: use meeting-based consecutive rules instead of the harsher base-slot version.
+      LP_ENFORCE_STRICT_ACTUAL_BLOCK_CONSECUTIVE_RULES: "1"
+      LP_ENFORCE_BASE_SLOT_CONSECUTIVE_RULES: "0"
+      # Extra wall-clock cushion so LP worker can persist results after solve.
+      LP_WORKER_HARD_TIMEOUT_CUSHION_SECONDS: ${LP_WORKER_HARD_TIMEOUT_CUSHION_SECONDS:-180}
+      # Large-lab layout preferences.
+      LP_LAB_9H_ONE_DAY_PENALTY: ${LP_LAB_9H_ONE_DAY_PENALTY:-0}
+      LP_LAB_9H_MWF_REWARD: ${LP_LAB_9H_MWF_REWARD:-16}
+      LP_LAB_9H_TTHSAT_REWARD: ${LP_LAB_9H_TTHSAT_REWARD:-10}
+      LP_LAB_12H_WEEKPAIR_REWARD: ${LP_LAB_12H_WEEKPAIR_REWARD:-16}
+      LP_LAB_12H_FRISAT_REWARD: ${LP_LAB_12H_FRISAT_REWARD:-8}
+      # Keep LP lecture pairing/day-pattern organization intact unless you explicitly opt into policy fallback.
+      LP_ALLOW_DISABLE_LECTURE_PAIR_SAME_ROOM_TIME_ON_INFEASIBLE: ${LP_ALLOW_DISABLE_LECTURE_PAIR_SAME_ROOM_TIME_ON_INFEASIBLE:-0}
+      LP_ALLOW_DISABLE_LECTURE_DAY_PATTERNS_ON_INFEASIBLE: ${LP_ALLOW_DISABLE_LECTURE_DAY_PATTERNS_ON_INFEASIBLE:-0}
+      LP_ALLOW_DISABLE_6UNIT_LECT_LAB_PAIRING_ON_INFEASIBLE: ${LP_ALLOW_DISABLE_6UNIT_LECT_LAB_PAIRING_ON_INFEASIBLE:-0}
+      LP_ALLOW_DISABLE_LAB_PAIR_BY_COUNT_ON_INFEASIBLE: ${LP_ALLOW_DISABLE_LAB_PAIR_BY_COUNT_ON_INFEASIBLE:-0}
+      # LP: first-year students should not have classes starting from 18:00 onwards.
+      # (Kept explicit here to avoid ambiguity with DB ViolationRule SC4 configuration.)
+      LP_FIRST_YEAR_LATE_HARD: "1"
+      LP_SC4_HARD_YEAR_LEVELS: ${LP_SC4_HARD_YEAR_LEVELS:-1,2}
+      LP_ALLOW_RELAX_FIRST_YEAR_LATE: ${LP_ALLOW_RELAX_FIRST_YEAR_LATE:-0}
+      LP_FIRST_YEAR_LATE_CUTOFF: "18:00"
+      LP_SC4_CASE_TARGET: ${LP_SC4_CASE_TARGET:-0}
+      LP_SC4_ALLOW_CASE_TARGET_SLACK: ${LP_SC4_ALLOW_CASE_TARGET_SLACK:-0}
+      # Optimized soft constraint penalties for schedule quality.
+      LP_NIGHT_CLASS_PENALTY: ${LP_NIGHT_CLASS_PENALTY:-20}
+      LP_LAB_LATE_START_PENALTY: ${LP_LAB_LATE_START_PENALTY:-150}
+      LP_LAB_AFTER_6PM_PENALTY: ${LP_LAB_AFTER_6PM_PENALTY:-600}
+      LP_SC5_WEIGHT_MULTIPLIER: ${LP_SC5_WEIGHT_MULTIPLIER:-6}
+      LP_SECTION_GAP_PENALTY: ${LP_SECTION_GAP_PENALTY:-12}
+      LP_SC4_WEIGHT_MULTIPLIER: ${LP_SC4_WEIGHT_MULTIPLIER:-3}
+      LP_SC4_FIRST_YEAR_SOFT_MULTIPLIER: ${LP_SC4_FIRST_YEAR_SOFT_MULTIPLIER:-6}
+      LP_SC4_SECOND_YEAR_SOFT_MULTIPLIER: ${LP_SC4_SECOND_YEAR_SOFT_MULTIPLIER:-4}
+      # ASP soft constraint penalties.
+      ASP_SATURDAY_CLASS_PENALTY: ${ASP_SATURDAY_CLASS_PENALTY:-25}
+      ASP_NIGHT_CLASS_PENALTY: ${ASP_NIGHT_CLASS_PENALTY:-15}
+      ASP_FRIDAY_CLASS_PENALTY: ${ASP_FRIDAY_CLASS_PENALTY:-5}
+      ASP_WEEKEND_NIGHT_PRIORITY: ${ASP_WEEKEND_NIGHT_PRIORITY:-20}
+      ASP_SC5_WEIGHT_MULTIPLIER: ${ASP_SC5_WEIGHT_MULTIPLIER:-4}
+      ASP_SC6_WEIGHT_MULTIPLIER: ${ASP_SC6_WEIGHT_MULTIPLIER:-3}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+    volumes:
+      - backend_uploads:/data/uploads
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+    container_name: sp-research-frontend
+    environment:
+      BASIC_AUTH_ENABLED: ${BASIC_AUTH_ENABLED:-0}
+      BASIC_AUTH_USERNAME: ${BASIC_AUTH_USERNAME:-}
+      BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD:-}
+      CLIENT_MAX_BODY_SIZE: ${CLIENT_MAX_BODY_SIZE:-50m}
+      API_WRITE_RATE: ${API_WRITE_RATE:-30r/m}
+      API_WRITE_BURST: ${API_WRITE_BURST:-10}
+      SCHEDULER_RUNS_RATE: ${SCHEDULER_RUNS_RATE:-2r/m}
+      SCHEDULER_RUNS_BURST: ${SCHEDULER_RUNS_BURST:-0}
+      MANUAL_UPLOAD_RATE: ${MANUAL_UPLOAD_RATE:-5r/m}
+      MANUAL_UPLOAD_BURST: ${MANUAL_UPLOAD_BURST:-1}
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    restart: unless-stopped
+    depends_on:
+      - backend
+
+  seed:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: sp-research-seed
+    environment:
+      DB_USER: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-password}
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: ${MYSQL_DATABASE:-scheduling_system}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["python", "seed_snapshot.py", "apply", "--in", "seed_data/final_seed_snapshot.json", "--purge"]
+    profiles: ["seed"]
+    restart: "no"
+
+volumes:
+  mysql_data:
+  backend_uploads:
